@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BingX 자동 수익률 계산기 (콤팩트 최적화 V6.0 - 수익률 절사)</title>
+<script src="https://s3.tradingview.com/tv.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://static-app.bb-os.com/fe-common/fonts/common.min.css?v=1.1.1" rel="stylesheet">
+<style>
+  :root {
+    --green: #00e676; --green-glow: rgba(0, 230, 118, 0.4);
+    --blue: #00b8ff; --blue-glow: rgba(0, 184, 255, 0.4);
+    --red: #ff5252; --red-glow: rgba(255, 82, 82, 0.4);
+    --gold: #FFC107; --gold-dark: #FFA000; --gold-glow: rgba(255, 193, 7, 0.4);
+
+    --bg-primary: #0D1117;
+    --bg-card: rgba(20, 25, 35, 0.65);
+    --bg-input: #1f232b;
+    --text-primary: #E6EDF3;
+    --text-secondary: #8B949E;
+    --border-color: rgba(255, 255, 255, 0.1);
+    --border-color-light: #333943;
+    --ease-out: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
+
+  @keyframes pulseGlow {
+    0%, 100% { transform: scale(1); text-shadow: 0 0 10px var(--glow-color), 0 0 20px var(--glow-color); }
+    50% { transform: scale(1.03); text-shadow: 0 0 20px var(--glow-color), 0 0 40px var(--glow-color); }
+  }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes scaleUp { from { transform: scale(0.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+  body {
+    font-family: 'Poppins', 'Noto Sans KR', sans-serif;
+    background-color: var(--bg-primary);
+    background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+    background-size: 20px 20px;
+    color: var(--text-primary);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    margin: 0;
+    overflow: hidden;
+    position: relative;
+    padding: 20px;
+    box-sizing: border-box;
+  }
+
+  body::before {
+    content: ''; position: absolute; top: -20%; left: -20%;
+    width: 140%; height: 140%;
+    background: radial-gradient(circle at 30% 30%, hsla(148, 100%, 50%, 0.1), transparent 40%),
+                radial-gradient(circle at 70% 80%, hsla(199, 100%, 50%, 0.1), transparent 40%);
+    animation: spin 25s linear infinite;
+    z-index: -1;
+  }
+
+  .card {
+    background: var(--bg-card);
+    backdrop-filter: blur(20px);
+    border-radius: 20px;
+    padding: 28px;
+    width: 100%;
+    max-width: 600px;
+    box-shadow: 0 15px 50px rgba(0,0,0,0.5);
+    border: 1px solid var(--border-color);
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    transition: border-color 0.4s var(--ease-out);
+  }
+
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .header-controls {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+  }
+
+  .pair-selector-wrapper { position: relative; }
+  select#pair {
+    -webkit-appearance: none; -moz-appearance: none; appearance: none;
+    background: transparent;
+    border: none; color: var(--text-primary);
+    font-size: 20px; font-weight: 700;
+    padding: 8px 30px 8px 8px;
+    cursor: pointer;
+    border-radius: 8px;
+    transition: background-color 0.2s, color 0.3s;
+  }
+  .pair-selector-wrapper::after {
+    content: '▾'; position: absolute; right: 10px; top: 50%;
+    transform: translateY(-50%); color: var(--text-secondary);
+    pointer-events: none;
+  }
+  select#pair:hover { background-color: var(--border-color); }
+  select#pair option { background: var(--bg-input); color: var(--text-primary); }
+
+  .prices {
+    font-size: 15px; font-weight: 500;
+    transition: color 0.3s ease;
+    display: flex; align-items: center; gap: 8px;
+    white-space: nowrap;
+  }
+  .prices.up { color: var(--green); }
+  .prices.down { color: var(--red); }
+  .prices::before { font-size: 14px; transition: all 0.3s ease; }
+  .prices.up::before { content: '▲'; }
+  .prices.down::before { content: '▼'; }
+
+  #tradingview_chart {
+    width: 100%; height: 250px; border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .controls {
+    display: flex;
+    gap: 12px;
+    align-items: stretch;
+  }
+  .side-toggle {
+    display: flex;
+    background-color: var(--bg-input);
+    border-radius: 12px;
+    padding: 4px;
+    position: relative;
+    border: 1px solid var(--border-color-light);
+    flex: 2;
+  }
+  .side-btn {
+    flex: 1;
+    padding: 8px;
+    background-color: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-weight: 700;
+    font-size: 15px;
+    cursor: pointer;
+    transition: color 0.3s var(--ease-out);
+    z-index: 2;
+    border-radius: 8px;
+  }
+  .side-btn.active { color: #fff; }
+
+  #side-toggle-bg {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: calc(50% - 4px);
+    height: calc(100% - 8px);
+    border-radius: 8px;
+    transition: transform 0.4s var(--ease-out), background-color 0.4s var(--ease-out);
+    z-index: 1;
+  }
+  #side-toggle-bg.long {
+    background-color: var(--green);
+    transform: translateX(0%);
+  }
+  #side-toggle-bg.short {
+    background-color: var(--red);
+    transform: translateX(calc(100% + 4px));
+  }
+ 
+  .leverage-box {
+    position: relative;
+    flex: 0.8; 
+    display: flex;
+    align-items: center;
+    padding-right: 30px; 
+  }
+  .leverage-box::after {
+    content: 'X';
+    position: absolute;
+    right: 8px; 
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--red);
+    pointer-events: none;
+  }
+
+   .fee-box {
+      flex: 1;
+      padding-right: 25px; 
+      max-width: 140px;
+  }
+  .fee-box .input-control-box {
+      height: 40px; 
+  }
+  .fee-box::after {
+      content: '%';
+      color: var(--text-secondary);
+      font-size: 16px;
+      font-weight: 500;
+      right: 10px; 
+  }
+  .fee-box input#feeRate {
+      text-align: center;
+      font-size: 15px;
+      font-weight: 500;
+  }
+
+
+  .input-control-box {
+    display: flex;
+    background: var(--bg-input);
+    border: 1px solid var(--border-color-light);
+    border-radius: 12px;
+    height: 48px;
+    width: 100%;
+    overflow: hidden;
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .input-control-box:focus-within {
+      border-color: var(--focus-color, var(--blue));
+      box-shadow: 0 0 0 3px var(--focus-glow, var(--blue-glow));
+  }
+
+  .control-btn {
+    background: transparent; border: none; color: #888;
+    font-size: 22px; cursor: pointer;
+    width: 42px; height: 100%;
+    transition: background 0.2s, color 0.2s;
+    font-weight: 600; flex-shrink: 0;
+  }
+  .control-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+  .control-btn.down { border-right: 1px solid var(--border-color-light); }
+  .control-btn.up { border-left: 1px solid var(--border-color-light); }
+
+  .input-control-box input {
+    width: 100%; height: 100%; background: transparent; border: none;
+    color: var(--text-primary); text-align: center; font-weight: 600;
+    outline: none; font-size: 16px; padding: 0 5px;
+  }
+ 
+  input#lev {
+    padding-right: 5px;  
+    font-size: 18px;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  input[type=number]::-webkit-inner-spin-button,
+  input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type=number] { -moz-appearance: textfield; }
+
+  .rate-display-wrapper { text-align: center; }
+  .rate-display-label {
+    font-size: 14px;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+    font-weight: 500;
+  }
+  .rate-display {
+    font-size: 58px; font-weight: 900;
+    transition: color 0.3s ease;
+    line-height: 1.1;
+  }
+  .rate-display.updated { animation: pulseGlow 0.5s ease-out; }
+
+  .inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; text-align: left; }
+  .input-wrapper { position: relative; }
+  label.input-label {
+    position: absolute; top: -10px; left: 12px; font-size: 12px;
+    color: var(--text-secondary); background: #181d27; padding: 0 5px; z-index: 2;
+  }
+  .input-wrapper input {
+    color: #fff; font-size: 16px; font-family: 'Poppins', sans-serif;
+  }
+
+  .action-buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 8px;
+  }
+
+  #copyBtn {
+    width: 100%; border: 1px solid var(--border-color-light);
+    color: var(--text-primary); font-weight: 600;
+    padding: 12px; border-radius: 12px;
+    cursor: pointer; transition: all 0.3s ease;
+    font-size: 16px; background: var(--bg-input);
+  }
+  #copyBtn:hover { background: var(--border-color-light); }
+
+  .result { margin-top: -8px; text-align: center; font-size: 14px; color: var(--text-secondary); font-weight: 500; height: 20px;}
+  .copy-alert { color: var(--green); font-size: 14px; opacity: 0; transition: opacity 0.3s ease; text-align: center; height: 20px; margin-top: 5px; }
+  .copy-alert.show { opacity: 1; }
+
+  /* --- Theme Specific Styles --- */
+  .btc-theme { --theme-color: var(--gold); --theme-glow: var(--gold-glow); }
+  .eth-theme { --theme-color: var(--blue); --theme-glow: var(--blue-glow); }
+
+  .btc-theme .input-control-box:focus-within { --focus-color: var(--gold); --focus-glow: var(--gold-glow); }
+  .eth-theme .input-control-box:focus-within { --focus-color: var(--blue); --focus-glow: var(--blue-glow); }
+
+  .btc-theme select#pair, .btc-theme .rate-display { color: var(--gold); }
+  .eth-theme select#pair, .eth-theme .rate-display { color: var(--blue); }
+
+  .rate-display { --glow-color: var(--theme-color); }
+
+  .btc-theme #copyBtn { background: var(--gold-dark); border-color: var(--gold); color: #000; font-weight: 700; }
+  .btc-theme #copyBtn:hover { background: var(--gold); box-shadow: 0 0 10px var(--gold-glow); }
+
+  .eth-theme #copyBtn { background: #0088cc; border-color: var(--blue); color: #fff; }
+  .eth-theme #copyBtn:hover { background: var(--blue); box-shadow: 0 0 10px var(--blue-glow); }
+
+  .rate-display.negative { color: var(--red) !important; --glow-color: var(--red) !important; }
+
+  /* --- Alert Modal --- */
+  .alert-modal-overlay {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(5px);
+    display: flex; justify-content: center; align-items: center;
+    z-index: 1000; opacity: 0; pointer-events: none; transition: opacity 0.3s ease;
+  }
+  .alert-modal-overlay.show { opacity: 1; pointer-events: auto; animation: fadeIn 0.3s ease; }
+
+  .alert-modal-box {
+    background: var(--bg-card); padding: 25px 30px; border-radius: 16px;
+    border: 1px solid var(--border-color-light);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5); text-align: center;
+    width: 90%; max-width: 400px;
+    transform: scale(0.95); transition: transform 0.3s ease;
+  }
+  .alert-modal-overlay.show .alert-modal-box { transform: scale(1); animation: scaleUp 0.3s ease; }
+  .alert-modal-box .icon { font-size: 32px; line-height: 1; margin-bottom: 15px; }
+  .alert-modal-box p { margin: 0 0 20px 0; font-size: 16px; color: #ddd; line-height: 1.6; }
+
+  .alert-modal-box button {
+    background: var(--blue); color: white; border: none; border-radius: 8px;
+    padding: 10px 25px; font-size: 16px; font-weight: 600;
+    cursor: pointer; transition: background 0.2s;
+  }
+  .alert-modal-box button:hover { background: #00a0e6; }
+</style>
+</head>
+<body>
+  <div class="card btc-theme" id="mainCard">
+
+    <div class="card-header">
+        <div class="header-controls">
+            <div class="pair-selector-wrapper">
+                <select id="pair">
+                    <option value="BTCUSDT">BTCUSDT</option>
+                    <option value="ETHUSDT">ETHUSDT</option>
+                </select>
+            </div>
+            <div class="leverage-box fee-box">
+                <div class="input-control-box">
+                    <button type="button" class="control-btn down" data-target="feeRate">-</button>
+                    <input id="feeRate" type="text" inputmode="decimal" value="0.00">
+                    <button type="button" class="control-btn up" data-target="feeRate">+</button>
+                </div>
+            </div>
+        </div>
+        <div class="prices" id="priceDisplay">BTCUSDT: 0 USDT (+0.00%)</div>
+    </div>
+
+
+    <div id="tradingview_chart"></div>
+
+    <div class="controls">
+      <div class="side-toggle">
+          <div id="side-toggle-bg"></div>
+          <button class="side-btn active" data-side="long">LONG</button>
+          <button class="side-btn" data-side="short">SHORT</button>
+      </div>
+      <div class="leverage-box">
+          <div class="input-control-box">
+              <button type="button" class="control-btn down" data-target="lev">-</button>
+              <input id="lev" type="text" inputmode="numeric" pattern="[0-9]*" value="30">
+              <button type="button" class="control-btn up" data-target="lev">+</button>
+          </div>
+      </div>
+    </div>
+
+    <div class="rate-display-wrapper">
+      <p class="rate-display-label"></p>
+      <div id="rateDisplay" class="rate-display">0.00%</div>
+    </div>
+
+    <div class="inputs">
+      <div class="input-wrapper">
+        <label class="input-label" for="open">진입가</label>
+        <div class="input-control-box">
+            <button type="button" class="control-btn down" data-target="open">-</button>
+            <input id="open" type="text" placeholder="Open Price" inputmode="decimal">
+            <button type="button" class="control-btn up" data-target="open">+</button>
+        </div>
+      </div>
+      <div class="input-wrapper">
+        <label class="input-label" for="close">청산가</label>
+        <div class="input-control-box">
+            <button type="button" class="control-btn down" data-target="close">-</button>
+            <input id="close" type="text" placeholder="Close Price" inputmode="decimal">
+            <button type="button" class="control-btn up" data-target="close">+</button>
+        </div>
+      </div>
+      <div class="input-wrapper">
+        <label class="input-label" for="rate">수익률 (%)</label>
+        <div class="input-control-box">
+            <button type="button" class="control-btn down" data-target="rate">-</button>
+            <input id="rate" type="text" placeholder="Profit Rate" inputmode="decimal">
+            <button type="button" class="control-btn up" data-target="rate">+</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="action-buttons">
+      <button id="copyBtn">📋 결과 복사</button>
+    </div>
+    <div class="result" id="resultText"></div>
+    <div id="copyAlert" class="copy-alert">✅ 결과가 복사되었습니다!</div>
+  </div>
+
+  <div class="alert-modal-overlay" id="customAlert">
+    <div class="alert-modal-box">
+      <div class="icon">⚠️</div><p id="customAlertMessage"></p><button id="customAlertClose">확인</button>
+    </div>
+  </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    let prevPrice = null;
+    let isCalculating = false;
+    let currentSide = 'long';
+
+    const elements = {
+        pair: document.getElementById('pair'),
+        lev: document.getElementById('lev'),
+        open: document.getElementById('open'),
+        close: document.getElementById('close'),
+        rate: document.getElementById('rate'),
+        feeRate: document.getElementById('feeRate'),
+        rateDisplay: document.getElementById('rateDisplay'),
+        resultText: document.getElementById('resultText'),
+        copyBtn: document.getElementById('copyBtn'),
+        copyAlert: document.getElementById('copyAlert'),
+        priceDisplay: document.getElementById('priceDisplay'),
+        mainCard: document.getElementById('mainCard'),
+        chart: document.getElementById('tradingview_chart'),
+        alertOverlay: document.getElementById('customAlert'),
+        alertMessage: document.getElementById('customAlertMessage'),
+        alertClose: document.getElementById('customAlertClose'),
+        sideBtns: document.querySelectorAll('.side-btn'),
+        sideToggleBg: document.getElementById('side-toggle-bg'),
+    };
+
+    /**
+     * ▼▼▼ [수정] 소수점 2자리 절사 함수 ▼▼▼
+     * @param {number} value - 원본 숫자
+     * @returns {number} 소수점 2자리까지 절사된 숫자
+     */
+    function truncateRate(value) {
+        if (isNaN(value)) return 0;
+        return Math.trunc(value * 100) / 100;
+    }
+   
+    function parseNum(el) { return parseFloat(String(el.value).replace(/,/g, '')); }
+
+    function showCustomAlert(message) {
+        elements.alertMessage.textContent = message;
+        elements.alertOverlay.classList.add('show');
+    }
+
+    function autoFormatPriceInput(e) {
+        if (isCalculating) return;
+        const input = e.target;
+        const pair = elements.pair.value;
+        const rules = {
+            BTCUSDT: { maxLength: 7, decimalPos: 1 },
+            ETHUSDT: { maxLength: 6, decimalPos: 2 }
+        };
+        const { maxLength, decimalPos } = rules[pair];
+        let digits = input.value.replace(/[^\d]/g, '');
+        if (digits.length > maxLength) {
+            digits = digits.slice(0, maxLength);
+        }
+        if (digits.length === 0) {
+            input.value = '';
+            calculate(input.id);
+            return;
+        }
+        let finalValue;
+        if (digits.length > decimalPos) {
+            const integerPart = digits.slice(0, digits.length - decimalPos);
+            const decimalPart = digits.slice(digits.length - decimalPos);
+            finalValue = Number(integerPart).toLocaleString('en-US') + '.' + decimalPart;
+        } else {
+            const decimalPart = digits.padStart(decimalPos, '0');
+            finalValue = '0.' + decimalPart;
+        }
+        if (input.value !== finalValue) {
+            input.value = finalValue;
+        }
+        calculate(input.id);
+    }
+
+    function formatPrice(value, pair) {
+        if (isNaN(value)) return '';
+        const decimalPlaces = pair === 'BTCUSDT' ? 1 : 2;
+        return value.toLocaleString('en-US', {
+            minimumFractionDigits: decimalPlaces,
+            maximumFractionDigits: decimalPlaces,
+            useGrouping: true
+        });
+    }
+
+    function calculate(source) {
+        if (isCalculating) return;
+        isCalculating = true;
+
+        const openPrice = parseNum(elements.open);
+        const closePrice = parseNum(elements.close);
+        const leverage = parseNum(elements.lev);
+        const rate = parseNum(elements.rate);
+        const feePercent = parseNum(elements.feeRate) || 0;
+        const side = currentSide;
+        const pair = elements.pair.value;
+
+        let calculationError = false;
+
+        if (source !== 'rate' && !isNaN(openPrice) && !isNaN(closePrice) && !isNaN(leverage) && openPrice > 0) {
+            const pct = side === 'long' ? ((closePrice - openPrice) / openPrice) : ((openPrice - closePrice) / openPrice);
+            let calculatedRate = (pct * leverage * 100) - feePercent;
+
+            // ▼▼▼ [수정] 절사 함수를 사용하여 수익률 설정 ▼▼▼
+            elements.rate.value = truncateRate(calculatedRate);
+
+        } else if (source !== 'close' && !isNaN(openPrice) && !isNaN(rate) && !isNaN(leverage) && leverage > 0) {
+            let grossRate = rate + feePercent;
+            const rateDecimal = grossRate / 100 / leverage;
+            const newClosePrice = side === 'long' ? openPrice * (1 + rateDecimal) : openPrice * (1 - rateDecimal);
+            const maxPrice = pair === 'BTCUSDT' ? 9999999.9 : 99999.99;
+            if (newClosePrice > maxPrice || newClosePrice < 0) {
+                showCustomAlert(`${pair === 'BTCUSDT' ? 'BTC' : 'ETH'}의 계산 결과 가격이 너무 높거나 낮습니다.`);
+                elements.close.value = ''; elements.rate.value = '';
+                calculationError = true;
+            } else {
+                elements.close.value = formatPrice(newClosePrice, pair);
+            }
+        } else if (source !== 'open' && !isNaN(closePrice) && !isNaN(rate) && !isNaN(leverage) && leverage > 0) {
+            let grossRate = rate + feePercent;
+            const rateDecimal = grossRate / 100 / leverage;
+            const denominator = side === 'long' ? (1 + rateDecimal) : (1 - rateDecimal);
+            if (denominator !== 0) {
+                const newOpenPrice = closePrice / denominator;
+                const maxPrice = pair === 'BTCUSDT' ? 9999999.9 : 99999.99;
+                if (newOpenPrice > maxPrice || newOpenPrice < 0) {
+                    showCustomAlert(`${pair === 'BTCUSDT' ? 'BTC' : 'ETH'}의 계산 결과 가격이 너무 높거나 낮습니다.`);
+                    elements.open.value = ''; elements.rate.value = '';
+                    calculationError = true;
+                } else {
+                    elements.open.value = formatPrice(newOpenPrice, pair);
+                }
+            }
+        }
+
+        if (calculationError) {
+            updateResultDisplay(true);
+        } else {
+            updateResultDisplay();
+        }
+
+        isCalculating = false;
+    }
+
+    function updateResultDisplay(isError = false) {
+        const rateVal = parseNum(elements.rate);
+        const openVal = parseNum(elements.open);
+        const closeVal = parseNum(elements.close);
+
+        if (isError || isNaN(rateVal) || isNaN(openVal) || isNaN(closeVal)) {
+            elements.rateDisplay.textContent = '0.00%';
+            elements.rateDisplay.classList.remove('negative', 'updated');
+            elements.resultText.textContent = '';
+            return;
+        }
+        
+        // ▼▼▼ [수정] 표시되는 수익률도 절사하여 표시 ▼▼▼
+        const formattedRate = truncateRate(rateVal);
+
+        elements.rateDisplay.classList.toggle('negative', formattedRate < 0);
+        elements.rateDisplay.textContent = formattedRate.toFixed(2) + '%'; // 항상 소수점 2자리 유지
+        elements.rateDisplay.classList.remove('updated');
+        void elements.rateDisplay.offsetWidth;
+        elements.rateDisplay.classList.add('updated');
+
+        const pair = elements.pair.value;
+        const formattedOpen = formatPrice(openVal, pair);
+        const formattedClose = formatPrice(closeVal, pair);
+
+        let summary = `${pair} / ${currentSide.toUpperCase()} / ${elements.lev.value}X / 수익률 ${formattedRate.toFixed(2)}% / 청산가 ${formattedClose} / 진입가 ${formattedOpen}`;
+       
+        elements.resultText.textContent = summary;
+    }
+
+    function resetAll() {
+        ['open', 'close', 'rate'].forEach(id => elements[id].value = '');
+        updateResultDisplay();
+    }
+
+    function showTradingView(pair) {
+        elements.chart.innerHTML = "";
+        new TradingView.widget({
+            autosize: true, symbol: `BINGX:${pair}.P`, interval: "15",
+            timezone: "Asia/Seoul", theme: "dark", style: "1", locale: "kr",
+            container_id: "tradingview_chart", hide_top_toolbar: false, allow_symbol_change: false,
+        });
+    }
+
+    async function fetchPrice(pair) {
+        try {
+            const res = await fetch(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${pair}`);
+            const data = await res.json();
+            const price = parseFloat(data.price);
+            const formatted = formatPrice(price, pair);
+            let change = prevPrice ? ((price - prevPrice) / price) * 100 : 0;
+            prevPrice = price;
+            elements.mainCard.className = `card ${pair === 'BTCUSDT' ? 'btc-theme' : 'eth-theme'}`;
+            elements.priceDisplay.classList.remove("up", "down");
+            elements.priceDisplay.classList.add(change >= 0 ? "up" : "down");
+            elements.priceDisplay.textContent = `${pair}: ${formatted} USDT (${change >= 0 ? '+' : ''}${change.toFixed(2)}%)`;
+        } catch (error) {
+            console.error("Failed to fetch price:", error);
+            elements.priceDisplay.textContent = "가격 정보 로딩 실패";
+        }
+    }
+
+    // Event Listeners
+    ['rate', 'lev', 'feeRate'].forEach(id => {
+        elements[id].addEventListener('input', () => calculate(id));
+    });
+
+    ['open', 'close'].forEach(id => {
+        elements[id].addEventListener('input', autoFormatPriceInput);
+    });
+    
+    ['lev', 'feeRate'].forEach(id => {
+        elements[id].addEventListener('blur', (e) => {
+            const input = e.target;
+            const value = parseNum(input);
+            if (isNaN(value)) {
+                if(id === 'lev') input.value = '30';
+                else if (id === 'feeRate') input.value = '0.01';
+                return;
+            }
+
+            if (id === 'feeRate') {
+                input.value = value.toFixed(2);
+            } else if (id === 'lev') {
+                input.value = Math.round(value);
+            }
+        });
+    });
+
+    elements.pair.addEventListener('change', () => {
+        resetAll();
+        const pair = elements.pair.value;
+        fetchPrice(pair); showTradingView(pair); calculate('config');
+    });
+
+    elements.sideBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            currentSide = btn.dataset.side;
+            elements.sideToggleBg.className = currentSide;
+            elements.sideBtns.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            calculate('config');
+        });
+    });
+
+    elements.copyBtn.addEventListener('click', () => {
+        const summaryText = elements.resultText.textContent;
+        if (summaryText) {
+            navigator.clipboard.writeText(summaryText).then(() => {
+                elements.copyAlert.classList.add('show');
+                setTimeout(() => elements.copyAlert.classList.remove('show'), 2000);
+            }).catch(err => console.error('Failed to copy: ', err));
+        }
+    });
+
+    document.querySelectorAll('.control-btn').forEach(btn => {
+        let pressTimer, interval;
+        const targetInput = elements[btn.dataset.target];
+        const changeValue = (direction) => {
+            const targetId = btn.dataset.target;
+            const currentVal = parseNum(targetInput) || 0;
+            let step, decimals;
+
+            if (targetId === 'lev') {
+                step = 1; decimals = 0;
+            } else if (targetId === 'rate' || targetId === 'feeRate') {
+                step = 0.01; decimals = 2;
+            } else {
+                const pair = elements.pair.value;
+                step = pair === 'BTCUSDT' ? 0.1 : 0.01;
+                decimals = pair === 'BTCUSDT' ? 1 : 2;
+            }
+            const newValue = direction === 'up' ? currentVal + step : currentVal - step;
+            
+            if (targetId === 'rate' || targetId === 'feeRate') {
+                 targetInput.value = newValue.toFixed(2);
+            } else {
+                 targetInput.value = newValue.toFixed(decimals);
+            }
+            targetInput.dispatchEvent(new Event('input'));
+        };
+
+        const stopPress = () => {
+            clearTimeout(pressTimer);
+            clearInterval(interval);
+            targetInput.dispatchEvent(new Event('blur'));
+        };
+
+        const startPress = (e) => {
+            e.preventDefault();
+            if (targetInput.id === 'open' || targetInput.id === 'close') {
+                targetInput.value = parseNum(targetInput) || '';
+            }
+            changeValue(btn.classList.contains('up') ? 'up' : 'down');
+            pressTimer = setTimeout(() => {
+                interval = setInterval(() => changeValue(btn.classList.contains('up') ? 'up' : 'down'), 100);
+            }, 500);
+        };
+        btn.addEventListener('mousedown', startPress);
+        btn.addEventListener('mouseup', stopPress);
+        btn.addEventListener('mouseleave', stopPress);
+        btn.addEventListener('touchstart', startPress, { passive: false });
+        btn.addEventListener('touchend', stopPress);
+    });
+
+    elements.alertClose.addEventListener('click', () => {
+        elements.alertOverlay.classList.remove('show');
+        resetAll();
+    });
+    elements.alertOverlay.addEventListener('click', (e) => {
+        if (e.target === elements.alertOverlay) {
+            elements.alertOverlay.classList.remove('show');
+            resetAll();
+        }
+    });
+
+    async function init() {
+        await fetchPrice(elements.pair.value);
+        showTradingView(elements.pair.value);
+        elements.sideToggleBg.className = currentSide;
+        setInterval(() => fetchPrice(elements.pair.value), 10000);
+    }
+    init();
+});
+</script>
+</body>
+</html>
